@@ -11,6 +11,21 @@ import (
 	"github.com/asheshgoplani/agent-deck/internal/web"
 )
 
+// selectWebMenuData picks the web server's read path. Headless boot runs no
+// bubbletea loop, so the MemoryMenuData cache is never refreshed and would serve
+// its first snapshot forever — session mutations made by a separate process
+// (CLI launch/remove, orchestrator context-limit handoffs) land in the store but
+// never reach the daemon, so GET /api/sessions goes stale (frozen sessions, dead
+// tmux names). Headless therefore reads straight from the storage-backed service
+// (fresh per request, exactly like `agent-deck list`); TUI mode keeps the cache
+// because publishWebSessionStates refreshes it each tick.
+func selectWebMenuData(headless bool, cached, storageBacked web.MenuDataLoader) web.MenuDataLoader {
+	if headless {
+		return storageBacked
+	}
+	return cached
+}
+
 // buildWebServer parses web-specific flags and returns a ready-to-start server.
 // The caller is responsible for calling server.Start() and server.Shutdown().
 //

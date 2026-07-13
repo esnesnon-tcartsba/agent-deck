@@ -134,6 +134,29 @@ func TestBuildWebServer_WiresMutator(t *testing.T) {
 	}
 }
 
+// labeledMenuData is a MenuDataLoader distinguishable by identity — its label
+// lets selectWebMenuData's choice be asserted without touching storage.
+type labeledMenuData struct{ label string }
+
+func (labeledMenuData) LoadMenuSnapshot() (*web.MenuSnapshot, error) { return nil, nil }
+
+// TestSelectWebMenuData guards the headless staleness fix: headless boot has no
+// bubbletea loop to refresh the MemoryMenuData cache, so the server must read
+// through the storage-backed service (fresh per request) or GET /api/sessions
+// goes stale as CLI/orchestrator-driven session mutations land in the store
+// unseen. TUI mode keeps the cache (the loop refreshes it).
+func TestSelectWebMenuData(t *testing.T) {
+	cached := labeledMenuData{label: "cached"}
+	storageBacked := labeledMenuData{label: "storage"}
+
+	if got := selectWebMenuData(true, cached, storageBacked); got != web.MenuDataLoader(storageBacked) {
+		t.Fatalf("headless must read from the storage-backed service, got %+v", got)
+	}
+	if got := selectWebMenuData(false, cached, storageBacked); got != web.MenuDataLoader(cached) {
+		t.Fatalf("TUI mode must keep the refreshed cache, got %+v", got)
+	}
+}
+
 // TestBuildWebServer_NilMutator_StaysUnwired verifies the test-only escape
 // hatch: passing nil leaves HasMutator() false. Documents that production
 // callers must pass a real mutator; the nil branch exists for tests that

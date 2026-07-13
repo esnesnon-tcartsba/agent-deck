@@ -763,6 +763,11 @@ func main() {
 		liveMenuData := web.NewMemoryMenuData(fallbackMenuData)
 		homeModel.SetWebMenuData(liveMenuData)
 
+		// The server's read path: MemoryMenuData cache in TUI mode (the bubbletea
+		// loop refreshes it via publishWebSessionStates), storage-backed service
+		// when headless (no loop to refresh the cache). See selectWebMenuData.
+		menuDataForServer := selectWebMenuData(webHeadless, liveMenuData, fallbackMenuData)
+
 		// #1397: in headless mode no bubbletea loop ever populates the Home's
 		// in-memory registry, so the WebMutator must hydrate it from storage on
 		// each mutation. Flag the model so WebMutator.ensureHydrated activates;
@@ -772,7 +777,7 @@ func main() {
 			homeModel.SetHeadless(true)
 		}
 
-		server, err := buildWebServer(effectiveProfile, webArgs, liveMenuData, ui.NewWebMutator(homeModel))
+		server, err := buildWebServer(effectiveProfile, webArgs, menuDataForServer, ui.NewWebMutator(homeModel))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error: web server setup failed: %v\n", err)
 			os.Exit(1)
@@ -782,10 +787,9 @@ func main() {
 		}
 
 		if webHeadless {
-			// Headless: block on server.Start() and skip bubbletea. The
-			// HTTP server uses SessionDataService (storage-backed) as a
-			// fallback when MemoryMenuData has no snapshot, so the web UI
-			// reads live data from storage on each request.
+			// Headless: block on server.Start() and skip bubbletea. The HTTP
+			// server reads through SessionDataService (storage-backed, selected
+			// above), so the web UI reflects the current store on each request.
 			fmt.Println("Headless mode: TUI disabled")
 			fmt.Printf("Web server: http://%s\n", server.Addr())
 			defer func() {
